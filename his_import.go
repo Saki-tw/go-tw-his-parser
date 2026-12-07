@@ -9,6 +9,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/text/encoding/traditionalchinese"
 	"golang.org/x/text/transform"
@@ -290,7 +291,11 @@ func extractPrescriptionFromRecord(rec *NHIRecord) (*HISPrescription, error) {
 
 	// 解析就診日期時間 (民國 YYYMMDDHHMMSS)
 	if rec.MB1.A17 != "" && len(rec.MB1.A17) >= 7 {
-		rx.DispenseDate = convertROCDate(rec.MB1.A17[:7])
+		date, err := parseROCDate(rec.MB1.A17[:7])
+		if err != nil {
+			return nil, fmt.Errorf("就診日期 (A17) 無效: %w", err)
+		}
+		rx.DispenseDate = date
 		if len(rec.MB1.A17) >= 13 {
 			rx.DispenseTime = rec.MB1.A17[7:9] + ":" + rec.MB1.A17[9:11] + ":" + rec.MB1.A17[11:13]
 		}
@@ -432,8 +437,12 @@ func parseClaimDetailLine(fields []string) (*HISPrescription, error) {
 
 	// 就醫日期 (民國)
 	dateStr := strings.TrimSpace(getField(fields, 3))
-	if len(dateStr) >= 7 {
-		rx.DispenseDate = convertROCDate(dateStr)
+	if dateStr != "" {
+		date, err := parseROCDate(dateStr)
+		if err != nil {
+			return nil, fmt.Errorf("就醫日期無效: %w", err)
+		}
+		rx.DispenseDate = date
 	}
 
 	// 流水號作為處方序號
@@ -608,26 +617,63 @@ func parseGenericCSV(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 // 輔助函數
 // ============================================================================
 
-// convertROCDate 民國年轉西元年 (YYYMMDD -> YYYY-MM-DD)
-func convertROCDate(rocDate string) string {
-	if len(rocDate) < 7 {
-		return ""
+// parseROCDate 民國年日期轉西元日期。
+// 接受 6 碼 (YYMMDD) 或 7 碼 (YYYMMDD) 純數字，前後空白會先去除；
+// 回傳 YYYY-MM-DD。格式不符或日期不存在（例如 2 月 30 日）時回傳 error。
+func parseROCDate(rocDate string) (string, error) {
+	s := strings.TrimSpace(rocDate)
+	if len(s) != 6 && len(s) != 7 {
+		return "", fmt.Errorf("民國日期 %q 長度應為 6 或 7 碼", rocDate)
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return "", fmt.Errorf("民國日期 %q 含非數字字元", rocDate)
+		}
 	}
 
-	// 提取年月日
-	yearStr := rocDate[:3]
-	monthStr := rocDate[3:5]
-	dayStr := rocDate[5:7]
-
-	year, err := strconv.Atoi(yearStr)
+	yearLen := len(s) - 4
+	// 上面已確認全為數字，Atoi 不會失敗；仍檢查以免日後改動時漏接
+	year, err := strconv.Atoi(s[:yearLen])
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("民國日期 %q 年份無法解析: %w", rocDate, err)
+	}
+	month, err := strconv.Atoi(s[yearLen : yearLen+2])
+	if err != nil {
+		return "", fmt.Errorf("民國日期 %q 月份無法解析: %w", rocDate, err)
+	}
+	day, err := strconv.Atoi(s[yearLen+2:])
+	if err != nil {
+		return "", fmt.Errorf("民國日期 %q 日期無法解析: %w", rocDate, err)
+	}
+	if year < 1 {
+		return "", fmt.Errorf("民國日期 %q 年份必須大於 0", rocDate)
 	}
 
 	// 民國年 + 1911 = 西元年
 	adYear := year + 1911
 
-	return fmt.Sprintf("%04d-%s-%s", adYear, monthStr, dayStr)
+	// time.Date 會把不存在的日期進位（2/30 變 3/1），比對回來即可驗證
+	d := time.Date(adYear, time.Month(month), day, 0, 0, 0, 0, time.UTC)
+	if d.Year() != adYear || int(d.Month()) != month || d.Day() != day {
+		return "", fmt.Errorf("民國日期 %q 不是有效日期", rocDate)
+	}
+
+	return d.Format("2006-01-02"), nil
+}
+
+// convertROCDate 民國年轉西元年，無法解析時回傳空字串。
+// 超過 7 碼時只取前 7 碼（日期後面接時間的欄位）。
+// 需要知道失敗原因時請改用 parseROCDate。
+func convertROCDate(rocDate string) string {
+	s := strings.TrimSpace(rocDate)
+	if len(s) > 7 {
+		s = s[:7]
+	}
+	date, err := parseROCDate(s)
+	if err != nil {
+		return ""
+	}
+	return date
 }
 
 // detectBig5 偵測是否為 Big5 編碼
