@@ -36,13 +36,20 @@ func main() {
 
 	// 找到可用的埠
 	port := findAvailablePort()
-	addr := fmt.Sprintf("127.0.0.1:%d", port)
-	url := fmt.Sprintf("http://%s", addr)
+	// Docker 環境綁定 0.0.0.0，本地環境綁定 127.0.0.1
+	inDocker := isDockerEnv()
+	bindAddr := "127.0.0.1"
+	if inDocker {
+		bindAddr = "0.0.0.0"
+	}
+	addr := fmt.Sprintf("%s:%d", bindAddr, port)
+	url := fmt.Sprintf("http://127.0.0.1:%d", port)
 
 	// 設定路由
 	http.HandleFunc("/", handleIndex)
 	http.HandleFunc("/api/parse", handleParse)
 	http.HandleFunc("/api/vendors", handleVendors)
+	http.HandleFunc("/health", handleHealth)
 
 	// 更新 API
 	http.HandleFunc("/api/update/status", handleUpdateStatus)
@@ -65,10 +72,31 @@ func main() {
 	fmt.Printf("台灣醫療資料解析器 v%s 已啟動\n", AppVersion)
 	fmt.Printf("請在瀏覽器開啟: %s\n", url)
 	fmt.Printf("按 Ctrl+C 關閉程式\n\n")
-	openBrowser(url)
+	if !inDocker {
+		// 容器裡沒有瀏覽器可開
+		openBrowser(url)
+	}
 
 	// 保持運行
 	select {}
+}
+
+// isDockerEnv 檢測是否在 Docker 容器中執行
+// 以 DOCKER_ENV=true 環境變數或 /.dockerenv 檔案（Docker 標準檢測方式）判斷
+func isDockerEnv() bool {
+	if os.Getenv("DOCKER_ENV") == "true" {
+		return true
+	}
+	if _, err := os.Stat("/.dockerenv"); err == nil {
+		return true
+	}
+	return false
+}
+
+// handleHealth 健康檢查端點（供 docker-compose healthcheck 使用）
+func handleHealth(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	fmt.Fprintf(w, `{"status":"ok","version":%q}`+"\n", AppVersion)
 }
 
 // findAvailablePort 找到可用的埠

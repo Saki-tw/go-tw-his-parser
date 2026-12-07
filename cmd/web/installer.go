@@ -19,10 +19,10 @@ const (
 
 // InstallConfig 安裝配置
 type InstallConfig struct {
-	InstallPath     string // 安裝目錄
-	ExePath         string // 執行檔完整路徑
-	CreateShortcut  bool   // 是否建立捷徑
-	AutoStart       bool   // 是否開機自啟（此應用程式不需要）
+	InstallPath    string // 安裝目錄
+	ExePath        string // 執行檔完整路徑
+	CreateShortcut bool   // 是否建立捷徑
+	AutoStart      bool   // 是否開機自啟（此應用程式不需要）
 }
 
 // GetInstallConfig 取得平台對應的安裝配置
@@ -204,6 +204,11 @@ func Uninstall() error {
 // CheckAndInstall 檢查並安裝（在 main 開頭呼叫）
 // 返回 true 表示應該繼續執行，false 表示應該退出（因為已啟動新安裝的版本）
 func CheckAndInstall() bool {
+	// Docker/容器環境：跳過安裝邏輯
+	if isDockerEnv() || os.Getenv("SKIP_INSTALL") == "true" {
+		return true
+	}
+
 	// 如果已經從安裝路徑執行，直接返回
 	if IsRunningFromInstallPath() {
 		return true

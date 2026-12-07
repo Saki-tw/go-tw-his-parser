@@ -266,4 +266,4 @@ GOOS=linux GOARCH=amd64 go build -o his-parser-web-linux-amd64
 
 ---
 
-© 2025 [Saki Studio](https://saki-studio.com.tw/)
+© 2026 [Saki Studio](https://saki-studio.com.tw/)

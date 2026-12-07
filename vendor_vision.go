@@ -22,16 +22,16 @@ import (
 type VisionExportType string
 
 const (
-	VisionXML    VisionExportType = "xml"    // 健保每日上傳 XML
-	VisionCSV    VisionExportType = "csv"    // 月申報 CSV
-	VisionDRUG   VisionExportType = "drug"   // 藥品主檔
-	VisionPTNT   VisionExportType = "ptnt"   // 病患主檔
+	VisionXML  VisionExportType = "xml"  // 健保每日上傳 XML
+	VisionCSV  VisionExportType = "csv"  // 月申報 CSV
+	VisionDRUG VisionExportType = "drug" // 藥品主檔
+	VisionPTNT VisionExportType = "ptnt" // 病患主檔
 )
 
 // VisionXMLRoot 展望 XML 根元素
 type VisionXMLRoot struct {
-	XMLName xml.Name     `xml:"RECS"`
-	Records []VisionRec  `xml:"REC"`
+	XMLName xml.Name    `xml:"RECS"`
+	Records []VisionRec `xml:"REC"`
 }
 
 // VisionRec 展望單筆記錄 (展望格式與健保標準較接近，但有額外欄位)
@@ -80,18 +80,18 @@ type VisionRec struct {
 // VisionCSVRecord 展望 CSV 記錄格式
 // 展望月申報 CSV 使用 T/D/P 記錄類型
 type VisionCSVRecord struct {
-	RecordType    string  // T=表頭, D=門診明細, P=醫令
-	CaseType      string  // 案件分類
-	SeqNo         string  // 流水號
-	VisitDate     string  // 就診日期
-	PatientID     string  // 身分證
-	PatientName   string  // 姓名
-	DrugCode      string  // 藥品代碼
-	DrugName      string  // 藥品名稱
-	Quantity      float64 // 數量
-	UnitPrice     float64 // 單價
-	TotalPoints   float64 // 點數
-	Copay         float64 // 部分負擔
+	RecordType  string  // T=表頭, D=門診明細, P=醫令
+	CaseType    string  // 案件分類
+	SeqNo       string  // 流水號
+	VisitDate   string  // 就診日期
+	PatientID   string  // 身分證
+	PatientName string  // 姓名
+	DrugCode    string  // 藥品代碼
+	DrugName    string  // 藥品名稱
+	Quantity    float64 // 數量
+	UnitPrice   float64 // 單價
+	TotalPoints float64 // 點數
+	Copay       float64 // 部分負擔
 }
 
 // ============================================================================
@@ -123,8 +123,8 @@ func ParseVisionFile(r io.Reader, filename string) (*HISImportResult, error) {
 
 	// XML 格式
 	if strings.HasSuffix(lowerFilename, ".xml") ||
-	   strings.Contains(contentStr, "<?xml") ||
-	   strings.Contains(contentStr, "<RECS>") {
+		strings.Contains(contentStr, "<?xml") ||
+		strings.Contains(contentStr, "<RECS>") {
 		return parseVisionXML(contentStr)
 	}
 
@@ -246,6 +246,10 @@ func parseVisionCSV(content string) (*HISImportResult, error) {
 	lineNum := 0
 	var currentRxKey string
 
+	// 動態欄位映射
+	var headers []string
+	colMap := make(map[string]int)
+
 	for scanner.Scan() {
 		lineNum++
 		line := strings.TrimSpace(scanner.Text())
@@ -256,6 +260,18 @@ func parseVisionCSV(content string) (*HISImportResult, error) {
 		fields := parseCSVLine(line)
 		if len(fields) < 2 {
 			continue
+		}
+
+		// 檢查是否為標題行 (通常在第一行，但有時會有表頭資訊)
+		if lineNum <= 3 && isVisionHeaderLine(fields) {
+			headers = fields
+			colMap = buildVisionColumnMapping(headers)
+			continue
+		}
+
+		// 如果還沒建立映射，使用預設值
+		if len(colMap) == 0 {
+			colMap = getVisionDefaultColumns()
 		}
 
 		recordType := strings.ToUpper(strings.TrimSpace(fields[0]))
@@ -276,11 +292,12 @@ func parseVisionCSV(content string) (*HISImportResult, error) {
 			}
 
 			// 展望 D 行格式: D,案件,流水號,就診日,身分證,姓名,...
-			caseType := strings.TrimSpace(getField(fields, 1))
-			seqNo := strings.TrimSpace(getField(fields, 2))
-			visitDate := strings.TrimSpace(getField(fields, 3))
-			nationalID := strings.TrimSpace(getField(fields, 4))
-			name := strings.TrimSpace(getField(fields, 5))
+			// 使用動態映射或預設索引
+			caseType := getFieldByKeyOrIndex(fields, colMap, "case_type", 1)
+			seqNo := getFieldByKeyOrIndex(fields, colMap, "seq_no", 2)
+			visitDate := getFieldByKeyOrIndex(fields, colMap, "visit_date", 3)
+			nationalID := getFieldByKeyOrIndex(fields, colMap, "national_id", 4)
+			name := getFieldByKeyOrIndex(fields, colMap, "name", 5)
 
 			// 建立病患
 			if nationalID != "" {
@@ -314,10 +331,16 @@ func parseVisionCSV(content string) (*HISImportResult, error) {
 			}
 
 			// 總點數與部分負擔 (若有)
-			if len(fields) > 39 {
+			// 動態綁定優先，否則嘗試傳統位置
+			if pointsStr := getVisionFieldByKey(fields, colMap, "total_points"); pointsStr != "" {
+				rxMap[rxKey].TotalPoints, _ = strconv.ParseFloat(pointsStr, 64)
+			} else if len(fields) > 39 {
 				rxMap[rxKey].TotalPoints, _ = strconv.ParseFloat(strings.TrimSpace(fields[39]), 64)
 			}
-			if len(fields) > 40 {
+
+			if copayStr := getVisionFieldByKey(fields, colMap, "copay"); copayStr != "" {
+				rxMap[rxKey].Copay, _ = strconv.ParseFloat(copayStr, 64)
+			} else if len(fields) > 40 {
 				rxMap[rxKey].Copay, _ = strconv.ParseFloat(strings.TrimSpace(fields[40]), 64)
 			}
 
@@ -334,11 +357,11 @@ func parseVisionCSV(content string) (*HISImportResult, error) {
 			}
 
 			// 展望 P 行格式: P,醫令類別,藥品代碼,藥品名稱,...,總量,單價
-			orderType := strings.TrimSpace(getField(fields, 1))
-			drugCode := strings.TrimSpace(getField(fields, 2))
-			drugName := strings.TrimSpace(getField(fields, 3))
-			qtyStr := getField(fields, 7)
-			priceStr := getField(fields, 8)
+			orderType := getFieldByKeyOrIndex(fields, colMap, "order_type", 1)
+			drugCode := getFieldByKeyOrIndex(fields, colMap, "drug_code", 2)
+			drugName := getFieldByKeyOrIndex(fields, colMap, "drug_name", 3)
+			qtyStr := getFieldByKeyOrIndex(fields, colMap, "quantity", 7)
+			priceStr := getFieldByKeyOrIndex(fields, colMap, "price", 8)
 
 			item := HISPrescriptionItem{
 				OrderType: orderType,
@@ -368,4 +391,129 @@ func parseVisionCSV(content string) (*HISImportResult, error) {
 
 	result.Success = result.Failed == 0
 	return result, nil
+}
+
+// ============================================================================
+// 展望 CSV 動態欄位映射輔助函數
+// ============================================================================
+
+// isVisionHeaderLine 判斷是否為展望 CSV 標題行
+func isVisionHeaderLine(fields []string) bool {
+	// 展望標題行通常包含 "案件分類", "流水號", "身分證號" 等關鍵字
+	keywords := []string{"案件", "流水號", "身分證", "姓名", "點數", "部分負擔"}
+	matchCount := 0
+	for _, f := range fields {
+		for _, kw := range keywords {
+			if strings.Contains(f, kw) {
+				matchCount++
+			}
+		}
+	}
+	return matchCount >= 3
+}
+
+// buildVisionColumnMapping 建立展望欄位映射
+func buildVisionColumnMapping(headers []string) map[string]int {
+	// 每個欄位的關鍵字依優先順序排列（越前面越精確）。
+	// 比對規則固定：先找完全相同的標題，再找包含關鍵字的標題；
+	// 同一個關鍵字有多欄符合時取最前面那一欄。
+	// 這樣「就診日期」不會被後面的「出生日期」蓋掉，
+	// 「合計點數」也不會被「藥費點數」「診察費點數」搶走。
+	patterns := []struct {
+		key      string
+		variants []string
+	}{
+		{"case_type", []string{"案件分類", "案件"}},
+		{"seq_no", []string{"流水號", "序號"}},
+		{"visit_date", []string{"就診日期", "就醫日期", "就診日", "就醫日", "日期"}},
+		{"national_id", []string{"身分證", "ID"}},
+		{"name", []string{"姓名"}},
+		{"total_points", []string{"合計點數", "總點數", "點數"}},
+		{"copay", []string{"部分負擔"}},
+
+		// P 行通常沒有獨立的標題行；若標題行剛好帶有這些欄位就一併採用
+		{"order_type", []string{"醫令類別"}},
+		{"drug_code", []string{"藥品代碼", "醫令代碼"}},
+		{"drug_name", []string{"藥品名稱", "醫令名稱"}},
+		{"quantity", []string{"總量", "數量"}},
+		{"price", []string{"單價"}},
+	}
+
+	trimmed := make([]string, len(headers))
+	for i, h := range headers {
+		trimmed[i] = strings.TrimSpace(h)
+	}
+
+	colMap := make(map[string]int)
+	for _, p := range patterns {
+		if idx := findVisionHeader(trimmed, p.variants); idx >= 0 {
+			colMap[p.key] = idx
+		}
+	}
+	return colMap
+}
+
+// findVisionHeader 依關鍵字優先順序找出對應的標題欄位，找不到回傳 -1
+func findVisionHeader(headers []string, variants []string) int {
+	// 第一輪：完全相同
+	for _, v := range variants {
+		for i, h := range headers {
+			if h == v {
+				return i
+			}
+		}
+	}
+	// 第二輪：包含關鍵字
+	for _, v := range variants {
+		for i, h := range headers {
+			if strings.Contains(h, v) {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// getVisionDefaultColumns 取得展望預設欄位 (基於傳統固定索引)
+func getVisionDefaultColumns() map[string]int {
+	return map[string]int{
+		"case_type":   1,
+		"seq_no":      2,
+		"visit_date":  3,
+		"national_id": 4,
+		"name":        5,
+		// 39, 40 為點數與部分負擔，這裡不設為預設，因為上面程式碼已處理 fallback
+		"order_type": 1,
+		"drug_code":  2,
+		"drug_name":  3,
+		"quantity":   7,
+		"price":      8,
+	}
+}
+
+// getFieldByKeyOrIndex 嘗試透過 Key 取得，失敗則使用固定 Index
+func getFieldByKeyOrIndex(fields []string, colMap map[string]int, key string, defaultIndex int) string {
+	// 1. 嘗試透過 Map 取得
+	if idx, ok := colMap[key]; ok {
+		if idx < len(fields) {
+			return strings.TrimSpace(fields[idx])
+		}
+	}
+
+	// 2. 使用預設 Index
+	if defaultIndex >= 0 && defaultIndex < len(fields) {
+		return strings.TrimSpace(fields[defaultIndex])
+	}
+
+	return ""
+}
+
+// getVisionFieldByKey 僅透過 Key 取得
+func getVisionFieldByKey(fields []string, colMap map[string]int, key string) string {
+	if idx, ok := colMap[key]; ok {
+		if idx < len(fields) {
+			return strings.TrimSpace(fields[idx])
+		}
+	}
+	return ""
 }
