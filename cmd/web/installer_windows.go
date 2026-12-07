@@ -20,16 +20,16 @@ var (
 	shell32          = syscall.NewLazyDLL("shell32.dll")
 	shGetFolderPathW = shell32.NewProc("SHGetFolderPathW")
 
-	ole32           = syscall.NewLazyDLL("ole32.dll")
-	coInitializeEx  = ole32.NewProc("CoInitializeEx")
-	coUninitialize  = ole32.NewProc("CoUninitialize")
+	ole32            = syscall.NewLazyDLL("ole32.dll")
+	coInitializeEx   = ole32.NewProc("CoInitializeEx")
+	coUninitialize   = ole32.NewProc("CoUninitialize")
 	coCreateInstance = ole32.NewProc("CoCreateInstance")
 )
 
 const (
-	CSIDL_PROGRAMS        = 0x0002 // 開始選單\程式集
+	CSIDL_PROGRAMS         = 0x0002 // 開始選單\程式集
 	CSIDL_DESKTOPDIRECTORY = 0x0010 // 桌面
-	CSIDL_STARTMENU       = 0x000b // 開始選單
+	CSIDL_STARTMENU        = 0x000b // 開始選單
 )
 
 // getSpecialFolderPath 取得特殊資料夾路徑

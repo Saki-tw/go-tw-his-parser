@@ -21,22 +21,22 @@ import (
 
 // NHIUploadXML 健保每日上傳 XML 根元素
 type NHIUploadXML struct {
-	XMLName xml.Name     `xml:"RECS"`
-	Records []NHIRecord  `xml:"REC"`
+	XMLName xml.Name    `xml:"RECS"`
+	Records []NHIRecord `xml:"REC"`
 }
 
 // NHIRecord 單筆就醫/調劑紀錄
 type NHIRecord struct {
-	MSH  NHIMSH   `xml:"MSH"`  // 訊息表頭
-	MB1  NHIMB1   `xml:"MB1"`  // 就醫基本資料
-	MB2s []NHIMB2 `xml:"MB2"`  // 醫令明細 (多筆)
+	MSH  NHIMSH   `xml:"MSH"` // 訊息表頭
+	MB1  NHIMB1   `xml:"MB1"` // 就醫基本資料
+	MB2s []NHIMB2 `xml:"MB2"` // 醫令明細 (多筆)
 }
 
 // NHIMSH 訊息表頭區段
 type NHIMSH struct {
-	H1  string `xml:"h1"`  // 醫事機構代號
-	H2  string `xml:"h2"`  // 費用年月 (民國 YYYMM)
-	H3  string `xml:"h3"`  // 申報類別
+	H1 string `xml:"h1"` // 醫事機構代號
+	H2 string `xml:"h2"` // 費用年月 (民國 YYYMM)
+	H3 string `xml:"h3"` // 申報類別
 }
 
 // NHIMB1 就醫基本資料區段
@@ -75,17 +75,17 @@ type NHIMB2 struct {
 
 // NHIClaimCSV 費用申報 CSV 解析結果
 type NHIClaimCSV struct {
-	Header    NHIClaimHeader
-	Claims    []NHIClaimDetail
-	Items     []NHIClaimItem
+	Header NHIClaimHeader
+	Claims []NHIClaimDetail
+	Items  []NHIClaimItem
 }
 
 // NHIClaimHeader 申報表頭
 type NHIClaimHeader struct {
-	T1  string // 資料格式 (30=藥局)
-	T2  string // 服務機構代號
-	T3  string // 費用年月
-	T4  string // 申報類別
+	T1 string // 資料格式 (30=藥局)
+	T2 string // 服務機構代號
+	T3 string // 費用年月
+	T4 string // 申報類別
 }
 
 // NHIClaimDetail 門診費用明細
@@ -114,67 +114,67 @@ type NHIClaimItem struct {
 
 // HISImportResult HIS 匯入結果
 type HISImportResult struct {
-	Success       bool                `json:"success"`
-	SourceType    string              `json:"source_type"`    // xml, csv
-	SourceVendor  string              `json:"source_vendor"`  // nhi, yaosheng, vision, jubo
-	Total         int                 `json:"total"`
-	Imported      int                 `json:"imported"`
-	Skipped       int                 `json:"skipped"`
-	Failed        int                 `json:"failed"`
-	Errors        []string            `json:"errors,omitempty"`
-	ErrorDetails  []ImportError       `json:"error_details,omitempty"` // 與 Errors 一一對應，帶錯誤代碼
-	Patients      []HISPatient        `json:"patients,omitempty"`
-	Prescriptions []HISPrescription   `json:"prescriptions,omitempty"`
-	DrugUsages    []HISDrugUsage      `json:"drug_usages,omitempty"`
+	Success       bool              `json:"success"`
+	SourceType    string            `json:"source_type"`   // xml, csv
+	SourceVendor  string            `json:"source_vendor"` // nhi, yaosheng, vision, jubo
+	Total         int               `json:"total"`
+	Imported      int               `json:"imported"`
+	Skipped       int               `json:"skipped"`
+	Failed        int               `json:"failed"`
+	Errors        []string          `json:"errors,omitempty"`
+	ErrorDetails  []ImportError     `json:"error_details,omitempty"` // 與 Errors 一一對應，帶錯誤代碼
+	Patients      []HISPatient      `json:"patients,omitempty"`
+	Prescriptions []HISPrescription `json:"prescriptions,omitempty"`
+	DrugUsages    []HISDrugUsage    `json:"drug_usages,omitempty"`
 }
 
 // HISPatient 標準化病患資料
 type HISPatient struct {
-	NationalID   string  `json:"national_id"`
-	Name         string  `json:"name"`
-	Birthday     string  `json:"birthday,omitempty"`     // YYYY-MM-DD 格式
-	Phone        string  `json:"phone,omitempty"`
-	CardNumber   string  `json:"card_number,omitempty"`  // 健保卡號
+	NationalID string `json:"national_id"`
+	Name       string `json:"name"`
+	Birthday   string `json:"birthday,omitempty"` // YYYY-MM-DD 格式
+	Phone      string `json:"phone,omitempty"`
+	CardNumber string `json:"card_number,omitempty"` // 健保卡號
 }
 
 // HISPrescription 標準化處方資料
 type HISPrescription struct {
-	PatientID        string           `json:"patient_id"`         // 身分證
-	PrescriptionNo   string           `json:"prescription_no"`    // 處方序號
-	DispenseDate     string           `json:"dispense_date"`      // 調劑日期 YYYY-MM-DD
-	DispenseTime     string           `json:"dispense_time"`      // 調劑時間 HH:MM:SS
-	VisitType        string           `json:"visit_type"`         // 就醫類別
-	VisitSequence    string           `json:"visit_sequence"`     // 就醫序號 (IC01, IC02...)
-	ChronicRefillNo  int              `json:"chronic_refill_no"`  // 慢箋第幾次
-	ProviderCode     string           `json:"provider_code"`      // 原處方醫院代碼
-	ProviderName     string           `json:"provider_name,omitempty"`
-	DiagnosisCode    string           `json:"diagnosis_code,omitempty"` // ICD-10
-	PharmacistID     string           `json:"pharmacist_id,omitempty"`
-	PharmacistName   string           `json:"pharmacist_name,omitempty"`
-	TotalPoints      float64          `json:"total_points,omitempty"`   // 總點數
-	Copay            float64          `json:"copay,omitempty"`          // 部分負擔
-	DataFormat       string           `json:"data_format"`              // 1=正常, 3=補正
-	Items            []HISPrescriptionItem `json:"items"`
+	PatientID       string                `json:"patient_id"`        // 身分證
+	PrescriptionNo  string                `json:"prescription_no"`   // 處方序號
+	DispenseDate    string                `json:"dispense_date"`     // 調劑日期 YYYY-MM-DD
+	DispenseTime    string                `json:"dispense_time"`     // 調劑時間 HH:MM:SS
+	VisitType       string                `json:"visit_type"`        // 就醫類別
+	VisitSequence   string                `json:"visit_sequence"`    // 就醫序號 (IC01, IC02...)
+	ChronicRefillNo int                   `json:"chronic_refill_no"` // 慢箋第幾次
+	ProviderCode    string                `json:"provider_code"`     // 原處方醫院代碼
+	ProviderName    string                `json:"provider_name,omitempty"`
+	DiagnosisCode   string                `json:"diagnosis_code,omitempty"` // ICD-10
+	PharmacistID    string                `json:"pharmacist_id,omitempty"`
+	PharmacistName  string                `json:"pharmacist_name,omitempty"`
+	TotalPoints     float64               `json:"total_points,omitempty"` // 總點數
+	Copay           float64               `json:"copay,omitempty"`        // 部分負擔
+	DataFormat      string                `json:"data_format"`            // 1=正常, 3=補正
+	Items           []HISPrescriptionItem `json:"items"`
 }
 
 // HISPrescriptionItem 處方藥品項目
 type HISPrescriptionItem struct {
-	OrderType    string  `json:"order_type"`     // 1=藥品, 9=藥事服務費
-	DrugCode     string  `json:"drug_code"`      // 健保碼
-	DrugName     string  `json:"drug_name"`
-	Frequency    string  `json:"frequency"`      // BID, TID...
-	Route        string  `json:"route"`          // PO, EXT...
-	Quantity     float64 `json:"quantity"`       // 總量
-	DaysSupply   int     `json:"days_supply"`    // 天數
-	UnitPrice    float64 `json:"unit_price"`     // 單價
+	OrderType  string  `json:"order_type"` // 1=藥品, 9=藥事服務費
+	DrugCode   string  `json:"drug_code"`  // 健保碼
+	DrugName   string  `json:"drug_name"`
+	Frequency  string  `json:"frequency"`   // BID, TID...
+	Route      string  `json:"route"`       // PO, EXT...
+	Quantity   float64 `json:"quantity"`    // 總量
+	DaysSupply int     `json:"days_supply"` // 天數
+	UnitPrice  float64 `json:"unit_price"`  // 單價
 }
 
 // HISDrugUsage 藥品使用統計 (用於庫存分析)
 type HISDrugUsage struct {
-	DrugCode     string  `json:"drug_code"`
-	DrugName     string  `json:"drug_name"`
-	TotalQty     float64 `json:"total_qty"`
-	DispenseCount int    `json:"dispense_count"`
+	DrugCode      string  `json:"drug_code"`
+	DrugName      string  `json:"drug_name"`
+	TotalQty      float64 `json:"total_qty"`
+	DispenseCount int     `json:"dispense_count"`
 	AvgMonthlyQty float64 `json:"avg_monthly_qty"` // 月均消耗量
 }
 

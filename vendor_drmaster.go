@@ -22,10 +22,10 @@ import (
 type DrMasterExportType string
 
 const (
-	DrMasterXML  DrMasterExportType = "xml"  // 健保每日上傳 XML
-	DrMasterCSV  DrMasterExportType = "csv"  // 月申報 CSV
-	DrMasterTXT  DrMasterExportType = "txt"  // 文字報表
-	DrMasterDBF  DrMasterExportType = "dbf"  // dBASE 格式 (較舊版本)
+	DrMasterXML DrMasterExportType = "xml" // 健保每日上傳 XML
+	DrMasterCSV DrMasterExportType = "csv" // 月申報 CSV
+	DrMasterTXT DrMasterExportType = "txt" // 文字報表
+	DrMasterDBF DrMasterExportType = "dbf" // dBASE 格式 (較舊版本)
 )
 
 // DrMasterXMLRoot 看診大師 XML 根元素
@@ -129,8 +129,8 @@ func ParseDrMasterFile(r io.Reader, filename string) (*HISImportResult, error) {
 
 	// XML 格式
 	if strings.HasSuffix(lowerFilename, ".xml") ||
-	   strings.Contains(contentStr, "<?xml") ||
-	   strings.Contains(contentStr, "<RECS>") {
+		strings.Contains(contentStr, "<?xml") ||
+		strings.Contains(contentStr, "<RECS>") {
 		return parseDrMasterXML(contentStr)
 	}
 
