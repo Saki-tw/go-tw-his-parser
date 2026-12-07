@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 )
@@ -72,4 +73,27 @@ func withLine(err error, line int) *ImportError {
 	ie := asImportError(err, CodeInvalidFormat)
 	ie.Line = line
 	return ie
+}
+
+// scanError 把 bufio.Scanner 的錯誤轉成 ImportError。
+// lastLine 是最後成功讀到的行號，出錯的是下一行。
+func scanError(err error, lastLine int) *ImportError {
+	ie := &ImportError{Code: CodeReadError, Line: lastLine + 1, Message: "讀取失敗: " + err.Error(), cause: err}
+	if errors.Is(err, bufio.ErrTooLong) {
+		ie.Code = CodeLineTooLong
+		ie.Message = "單行超過讀取上限 (64KB)"
+	}
+	return ie
+}
+
+// addError 同時記錄文字訊息與帶代碼的明細
+func (r *HISImportResult) addError(ie *ImportError) {
+	r.Errors = append(r.Errors, ie.Error())
+	r.ErrorDetails = append(r.ErrorDetails, *ie)
+}
+
+// addError 同時記錄文字訊息與帶代碼的明細
+func (r *ImportResult) addError(ie *ImportError) {
+	r.Errors = append(r.Errors, ie.Error())
+	r.ErrorDetails = append(r.ErrorDetails, *ie)
 }
