@@ -22,7 +22,47 @@ jobs:
         with:
           go-version: stable
       - run: go vet ./...
-      - run: go test -v -race ./...
+      # -timeout：解析器若卡進無窮迴圈，兩分鐘內就紅燈，不會拖到預設的十分鐘
+      - run: go test -v -race -timeout 120s ./...
+
+  build:
+    # release.yml 只在打 tag 時才跑；這裡每次都先確認各平台與 wasm 編得過
+    name: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: stable
+      - name: Cross-compile cmd/web
+        run: |
+          for target in windows/amd64 darwin/arm64 linux/amd64; do
+            echo "::group::$target"
+            GOOS=${target%/*} GOARCH=${target#*/} go build -o /dev/null ./cmd/web
+            echo "::endgroup::"
+          done
+      - name: Build wasm
+        run: GOOS=js GOARCH=wasm go build -o /dev/null ./cmd/wasm
+
+  docker:
+    # 確認 Dockerfile 的 Go 版本跟得上 go.mod、容器起得來、healthcheck 打得到
+    name: docker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Build and wait for healthy
+        run: docker compose up -d --build --wait --wait-timeout 180
+      - name: Smoke test
+        run: |
+          curl -fsS http://127.0.0.1:8080/health
+          curl -fsS -o /dev/null http://127.0.0.1:8080/
+          curl -fsS http://127.0.0.1:8080/api/vendors | head -c 300
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
+      - name: Tear down
+        if: always()
+        run: docker compose down
 
   lint:
     name: lint
