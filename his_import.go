@@ -757,34 +757,135 @@ func detectBig5(content []byte) bool {
 	return big5Count > 5
 }
 
-// buildColumnMapping 建立欄位名稱對應索引
+// columnPattern 一個標準欄位與它可接受的表頭寫法
+type columnPattern struct {
+	key      string
+	variants []string
+}
+
+// columnPatterns 常見欄位名稱對應。順序即同分時的優先順序。
+var columnPatterns = []columnPattern{
+	{"national_id", []string{"身分證", "身份證", "ID", "national_id", "pid", "病患ID", "idno"}},
+	{"name", []string{"姓名", "name", "patient_name", "病患姓名"}},
+	{"birthday", []string{"生日", "出生日期", "birthday", "dob", "birth"}},
+	{"phone", []string{"電話", "phone", "tel", "手機", "mobile"}},
+	{"drug_code", []string{"藥品代碼", "健保碼", "drug_code", "code", "nhi_code"}},
+	{"drug_name", []string{"藥品名稱", "drug_name", "藥名"}},
+	{"quantity", []string{"數量", "總量", "quantity", "qty"}},
+	{"days", []string{"天數", "日份", "給藥天數", "給藥日數", "days", "day"}},
+	{"prescription_no", []string{"處方箋號", "處方號", "處方箋", "prescription_no", "rx_no", "rxno"}},
+	{"visit_date", []string{"就診日", "就診日期", "調劑日期", "visit_date", "dispense_date", "date"}},
+	{"visit_type", []string{"就醫類別", "visit_type", "type"}},
+	{"hospital", []string{"醫院", "hospital", "provider", "來源醫院"}},
+}
+
+// normalizeHeader 去除 BOM 與前後空白、轉小寫，並把空白、連字號、句點統一成底線
+func normalizeHeader(h string) string {
+	h = strings.TrimPrefix(h, "\xef\xbb\xbf")
+	h = strings.ToLower(strings.TrimSpace(h))
+	return strings.Map(func(r rune) rune {
+		switch r {
+		case ' ', '-', '.', '\t':
+			return '_'
+		}
+		return r
+	}, h)
+}
+
+func isASCIIAlnum(r rune) bool {
+	return (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')
+}
+
+// asciiTokens 取出字串中連續的英數片段，例如 "藥品code_no" -> ["code", "no"]
+func asciiTokens(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return !isASCIIAlnum(r) })
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+// containsTokens 判斷 want 是否為 tokens 中連續的一段
+func containsTokens(tokens, want []string) bool {
+	if len(want) == 0 || len(want) > len(tokens) {
+		return false
+	}
+	for i := 0; i+len(want) <= len(tokens); i++ {
+		match := true
+		for j := range want {
+			if tokens[i+j] != want[j] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
+}
+
+// matchHeader 找出表頭最符合的標準欄位。
+// exact 表示表頭與某個寫法完全相同；否則取相符寫法中最長者。
+// 英數寫法以「完整單字」比對（birthday 不算含有 day），中文寫法以子字串比對。
+func matchHeader(header string) (key string, exact bool, ok bool) {
+	h := normalizeHeader(header)
+	if h == "" {
+		return "", false, false
+	}
+	tokens := asciiTokens(h)
+
+	bestLen := 0
+	for _, p := range columnPatterns {
+		for _, variant := range p.variants {
+			v := normalizeHeader(variant)
+			if h == v {
+				return p.key, true, true
+			}
+			var matched bool
+			if isASCII(v) {
+				matched = containsTokens(tokens, asciiTokens(v))
+			} else {
+				matched = strings.Contains(h, v)
+			}
+			if n := len([]rune(v)); matched && n > bestLen {
+				key, bestLen = p.key, n
+			}
+		}
+	}
+	return key, false, bestLen > 0
+}
+
+// buildColumnMapping 建立欄位名稱對應索引。
+// 規則：每個表頭只對應一個標準欄位；完全相符優先於部分相符；
+// 同一標準欄位有多個候選時以最左邊的欄為準。
 func buildColumnMapping(headers []string) map[string]int {
 	colMap := make(map[string]int)
 
-	// 常見欄位名稱對應
-	patterns := map[string][]string{
-		"national_id":     {"身分證", "身份證", "ID", "national_id", "pid", "病患ID", "idno"},
-		"name":            {"姓名", "name", "patient_name", "病患姓名"},
-		"birthday":        {"生日", "出生日期", "birthday", "dob", "birth"},
-		"phone":           {"電話", "phone", "tel", "手機", "mobile"},
-		"drug_code":       {"藥品代碼", "健保碼", "drug_code", "code", "nhi_code"},
-		"drug_name":       {"藥品名稱", "drug_name", "藥名"},
-		"quantity":        {"數量", "總量", "quantity", "qty"},
-		"days":            {"天數", "日份", "給藥天數", "給藥日數", "days", "day"},
-		"prescription_no": {"處方箋號", "處方號", "處方箋", "prescription_no", "rx_no", "rxno"},
-		"visit_date":      {"就診日", "就診日期", "調劑日期", "visit_date", "dispense_date", "date"},
-		"visit_type":      {"就醫類別", "visit_type", "type"},
-		"hospital":        {"醫院", "hospital", "provider", "來源醫院"},
+	type candidate struct {
+		key   string
+		exact bool
+	}
+	candidates := make([]*candidate, len(headers))
+	for i, h := range headers {
+		if key, exact, ok := matchHeader(h); ok {
+			candidates[i] = &candidate{key, exact}
+		}
 	}
 
-	for i, h := range headers {
-		h = strings.ToLower(strings.TrimSpace(h))
-		for key, variants := range patterns {
-			for _, v := range variants {
-				if strings.Contains(h, strings.ToLower(v)) {
-					colMap[key] = i
-					break
-				}
+	// 先放完全相符，再放部分相符；已有對應的欄位不覆蓋
+	for _, wantExact := range []bool{true, false} {
+		for i, c := range candidates {
+			if c == nil || c.exact != wantExact {
+				continue
+			}
+			if _, taken := colMap[c.key]; !taken {
+				colMap[c.key] = i
 			}
 		}
 	}
