@@ -9,7 +9,6 @@ import (
 	"io"
 	"strconv"
 	"strings"
-	"time"
 
 	"golang.org/x/text/encoding/traditionalchinese"
 	"golang.org/x/text/transform"
@@ -189,7 +188,7 @@ func ParseNHIUploadXML(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 	}
 
 	// Big5 轉 UTF-8
-	var reader io.Reader = r
+	reader := r
 	if isBig5 {
 		reader = transform.NewReader(r, traditionalchinese.Big5.NewDecoder())
 	}
@@ -346,14 +345,13 @@ func ParseNHIClaimCSV(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 	}
 
 	// Big5 轉 UTF-8
-	var reader io.Reader = r
+	reader := r
 	if isBig5 {
 		reader = transform.NewReader(r, traditionalchinese.Big5.NewDecoder())
 	}
 
 	scanner := bufio.NewScanner(reader)
 	lineNum := 0
-	currentPatientID := ""
 	var currentRx *HISPrescription
 
 	for scanner.Scan() {
@@ -371,12 +369,12 @@ func ParseNHIClaimCSV(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 		// 判斷記錄類型
 		recordType := strings.TrimSpace(fields[0])
 
-		switch {
-		case recordType == "t" || recordType == "T":
+		switch recordType {
+		case "t", "T":
 			// 表頭記錄 - 跳過
 			continue
 
-		case recordType == "d" || recordType == "D":
+		case "d", "D":
 			// 門診費用明細
 			if currentRx != nil {
 				result.Prescriptions = append(result.Prescriptions, *currentRx)
@@ -391,10 +389,9 @@ func ParseNHIClaimCSV(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 			}
 
 			currentRx = rx
-			currentPatientID = rx.PatientID
 			result.Total++
 
-		case recordType == "p" || recordType == "P":
+		case "p", "P":
 			// 醫令明細
 			if currentRx == nil {
 				continue
@@ -407,11 +404,6 @@ func ParseNHIClaimCSV(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 			}
 
 			currentRx.Items = append(currentRx.Items, *item)
-
-			// 提取病患資訊
-			if currentPatientID != "" {
-				// 病患已在 d 行處理
-			}
 		}
 	}
 
@@ -542,7 +534,7 @@ func parseGenericCSV(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 		SourceVendor: "generic",
 	}
 
-	var reader io.Reader = r
+	reader := r
 	if isBig5 {
 		reader = transform.NewReader(r, traditionalchinese.Big5.NewDecoder())
 	}
@@ -636,22 +628,6 @@ func convertROCDate(rocDate string) string {
 	adYear := year + 1911
 
 	return fmt.Sprintf("%04d-%s-%s", adYear, monthStr, dayStr)
-}
-
-// convertROCDateTime 民國年日期時間轉西元 (YYYMMDDHHMMSS -> time.Time)
-func convertROCDateTime(rocDateTime string) time.Time {
-	if len(rocDateTime) < 13 {
-		return time.Time{}
-	}
-
-	dateStr := convertROCDate(rocDateTime[:7])
-	if dateStr == "" {
-		return time.Time{}
-	}
-
-	timeStr := rocDateTime[7:9] + ":" + rocDateTime[9:11] + ":" + rocDateTime[11:13]
-	t, _ := time.Parse("2006-01-02 15:04:05", dateStr+" "+timeStr)
-	return t
 }
 
 // detectBig5 偵測是否為 Big5 編碼
@@ -868,14 +844,6 @@ func getField(fields []string, index int) string {
 		return fields[index]
 	}
 	return ""
-}
-
-// min 取最小值
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }
 
 // ============================================================================
