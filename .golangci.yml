@@ -21,3 +21,7 @@ linters:
       - path: ^vendor_.*\.go$
         linters: [errcheck]
         source: "_ :?= strconv\\."
+
+formatters:
+  enable:
+    - gofmt # 格式不一致直接紅燈，不靠人工記得跑 gofmt

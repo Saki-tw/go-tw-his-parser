@@ -24,16 +24,16 @@ const (
 
 // Updater 自動更新管理器
 type Updater struct {
-	currentVersion string
-	latestRelease  *GitHubRelease
-	downloadURL    string
-	downloadedPath string
-	checkTime      time.Time
-	isChecking     bool
-	isDownloading  bool
+	currentVersion   string
+	latestRelease    *GitHubRelease
+	downloadURL      string
+	downloadedPath   string
+	checkTime        time.Time
+	isChecking       bool
+	isDownloading    bool
 	downloadProgress float64
-	lastError      error
-	mu             sync.RWMutex
+	lastError        error
+	mu               sync.RWMutex
 }
 
 // GitHubRelease GitHub Release 結構
@@ -57,17 +57,17 @@ type GitHubAsset struct {
 
 // UpdateStatus 更新狀態
 type UpdateStatus struct {
-	CurrentVersion   string `json:"current_version"`
-	LatestVersion    string `json:"latest_version,omitempty"`
-	UpdateAvailable  bool   `json:"update_available"`
-	IsChecking       bool   `json:"is_checking"`
-	IsDownloading    bool   `json:"is_downloading"`
+	CurrentVersion   string  `json:"current_version"`
+	LatestVersion    string  `json:"latest_version,omitempty"`
+	UpdateAvailable  bool    `json:"update_available"`
+	IsChecking       bool    `json:"is_checking"`
+	IsDownloading    bool    `json:"is_downloading"`
 	DownloadProgress float64 `json:"download_progress,omitempty"`
-	DownloadReady    bool   `json:"download_ready"`
-	DownloadURL      string `json:"download_url,omitempty"`
-	ReleaseNotes     string `json:"release_notes,omitempty"`
-	ReleaseURL       string `json:"release_url,omitempty"`
-	Error            string `json:"error,omitempty"`
+	DownloadReady    bool    `json:"download_ready"`
+	DownloadURL      string  `json:"download_url,omitempty"`
+	ReleaseNotes     string  `json:"release_notes,omitempty"`
+	ReleaseURL       string  `json:"release_url,omitempty"`
+	Error            string  `json:"error,omitempty"`
 }
 
 // NewUpdater 建立更新管理器

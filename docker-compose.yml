@@ -1,0 +1,15 @@
+services:
+  his-parser:
+    build: .
+    container_name: go-tw-his-parser
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+    healthcheck:
+      # 用 127.0.0.1 而非 localhost：服務只綁 IPv4，
+      # 而 alpine 的 wget 會把 localhost 先解析成 ::1 導致檢查失敗
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
