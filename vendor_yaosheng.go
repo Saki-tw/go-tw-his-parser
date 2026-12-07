@@ -9,9 +9,6 @@ import (
 	"io"
 	"strconv"
 	"strings"
-
-	"golang.org/x/text/encoding/traditionalchinese"
-	"golang.org/x/text/transform"
 )
 
 // ============================================================================
@@ -22,24 +19,24 @@ import (
 type YaoshengExportType string
 
 const (
-	YaoshengXML   YaoshengExportType = "xml"   // 健保每日上傳 XML
-	YaoshengCSV   YaoshengExportType = "csv"   // 月申報/報表匯出 CSV
-	YaoshengDAT   YaoshengExportType = "dat"   // 耀聖專用 DAT 格式
-	YaoshengTXT   YaoshengExportType = "txt"   // 文字報表格式
+	YaoshengXML YaoshengExportType = "xml" // 健保每日上傳 XML
+	YaoshengCSV YaoshengExportType = "csv" // 月申報/報表匯出 CSV
+	YaoshengDAT YaoshengExportType = "dat" // 耀聖專用 DAT 格式
+	YaoshengTXT YaoshengExportType = "txt" // 文字報表格式
 )
 
 // YaoshengXMLRoot 耀聖 XML 根元素 (基於健保署格式，但欄位順序略有不同)
 type YaoshengXMLRoot struct {
-	XMLName xml.Name        `xml:"RECS"`
-	Records []YaoshengRec   `xml:"REC"`
+	XMLName xml.Name      `xml:"RECS"`
+	Records []YaoshengRec `xml:"REC"`
 }
 
 // YaoshengRec 耀聖單筆記錄
 type YaoshengRec struct {
 	// 表頭
-	HospitalCode  string `xml:"h1"`  // 醫事機構代號
-	FeeYearMonth  string `xml:"h2"`  // 費用年月 (民國 YYYMM)
-	ClaimType     string `xml:"h3"`  // 申報類別
+	HospitalCode string `xml:"h1"` // 醫事機構代號
+	FeeYearMonth string `xml:"h2"` // 費用年月 (民國 YYYMM)
+	ClaimType    string `xml:"h3"` // 申報類別
 
 	// 病患資料
 	DataFormat    string `xml:"A01"` // 資料格式
@@ -52,10 +49,10 @@ type YaoshengRec struct {
 	VisitType     string `xml:"A23"` // 就醫類別
 
 	// 診斷與病患資訊
-	DiagCode      string `xml:"d19"` // 診斷碼
-	PatientName   string `xml:"d20"` // 病患姓名
-	PatientPhone  string `xml:"d21"` // 病患電話
-	PharmacistID  string `xml:"d31"` // 藥師身分證
+	DiagCode       string `xml:"d19"` // 診斷碼
+	PatientName    string `xml:"d20"` // 病患姓名
+	PatientPhone   string `xml:"d21"` // 病患電話
+	PharmacistID   string `xml:"d31"` // 藥師身分證
 	PharmacistName string `xml:"d32"` // 藥師姓名
 
 	// 藥品明細 (耀聖格式會內嵌多筆)
@@ -100,14 +97,17 @@ func ParseYaoshengFile(r io.Reader, filename string) (*HISImportResult, error) {
 		return nil, fmt.Errorf("讀取檔案失敗: %w", err)
 	}
 
-	// 偵測編碼並轉換
+	// 偵測編碼並轉換 (使用更寬容的解碼方式)
 	isBig5 := detectBig5(content)
 	var contentStr string
 	if isBig5 {
-		decoded, _, err := transform.Bytes(traditionalchinese.Big5.NewDecoder(), content)
+		// 使用寬容解碼，遇到無法解碼的字元用替換字元取代，而不是放棄整個檔案
+		decoded, err := decodeBig5Resilient(content)
 		if err == nil {
-			contentStr = string(decoded)
+			contentStr = decoded
 		} else {
+			// 理論上 Resilient 不會報錯，除非完全無法處理
+			// 如果真的失敗，才退回原始內容 (雖然可能是亂碼)
 			contentStr = string(content)
 		}
 	} else {
@@ -119,8 +119,8 @@ func ParseYaoshengFile(r io.Reader, filename string) (*HISImportResult, error) {
 
 	// XML 格式
 	if strings.HasSuffix(lowerFilename, ".xml") ||
-	   strings.Contains(contentStr, "<?xml") ||
-	   strings.Contains(contentStr, "<RECS>") {
+		strings.Contains(contentStr, "<?xml") ||
+		strings.Contains(contentStr, "<RECS>") {
 		return parseYaoshengXML(contentStr)
 	}
 
