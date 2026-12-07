@@ -122,6 +122,7 @@ type HISImportResult struct {
 	Skipped       int                 `json:"skipped"`
 	Failed        int                 `json:"failed"`
 	Errors        []string            `json:"errors,omitempty"`
+	ErrorDetails  []ImportError       `json:"error_details,omitempty"` // 與 Errors 一一對應，帶錯誤代碼
 	Patients      []HISPatient        `json:"patients,omitempty"`
 	Prescriptions []HISPrescription   `json:"prescriptions,omitempty"`
 	DrugUsages    []HISDrugUsage      `json:"drug_usages,omitempty"`
@@ -198,8 +199,9 @@ func ParseNHIUploadXML(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 	var xmlData NHIUploadXML
 	decoder := xml.NewDecoder(reader)
 	if err := decoder.Decode(&xmlData); err != nil {
-		result.Errors = append(result.Errors, "XML 解析失敗: "+err.Error())
-		return result, err
+		ie := &ImportError{Code: CodeInvalidFormat, Message: "XML 解析失敗: " + err.Error(), cause: err}
+		result.addError(ie)
+		return result, ie
 	}
 
 	result.Total = len(xmlData.Records)
@@ -218,7 +220,7 @@ func ParseNHIUploadXML(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 		// 解析處方
 		prescription, err := extractPrescriptionFromRecord(&rec)
 		if err != nil {
-			result.Errors = append(result.Errors, fmt.Sprintf("第 %d 筆處方解析失敗: %s", i+1, err.Error()))
+			result.addError(withLine(err, i+1))
 			result.Failed++
 			continue
 		}
@@ -293,7 +295,7 @@ func extractPrescriptionFromRecord(rec *NHIRecord) (*HISPrescription, error) {
 	if rec.MB1.A17 != "" && len(rec.MB1.A17) >= 7 {
 		date, err := parseROCDate(rec.MB1.A17[:7])
 		if err != nil {
-			return nil, fmt.Errorf("就診日期 (A17) 無效: %w", err)
+			return nil, withField(err, "就診日期 (A17)")
 		}
 		rx.DispenseDate = date
 		if len(rec.MB1.A17) >= 13 {
@@ -388,7 +390,7 @@ func ParseNHIClaimCSV(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 
 			rx, err := parseClaimDetailLine(fields)
 			if err != nil {
-				result.Errors = append(result.Errors, fmt.Sprintf("第 %d 行解析失敗: %s", lineNum, err.Error()))
+				result.addError(withLine(err, lineNum))
 				result.Failed++
 				currentRx = nil
 				continue
@@ -405,7 +407,7 @@ func ParseNHIClaimCSV(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 
 			item, err := parseClaimItemLine(fields)
 			if err != nil {
-				result.Errors = append(result.Errors, fmt.Sprintf("第 %d 行醫令解析失敗: %s", lineNum, err.Error()))
+				result.addError(withLine(err, lineNum))
 				continue
 			}
 
@@ -414,8 +416,9 @@ func ParseNHIClaimCSV(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 	}
 
 	if err := scanner.Err(); err != nil {
-		result.Errors = append(result.Errors, fmt.Sprintf("第 %d 行之後讀取失敗: %s", lineNum, err.Error()))
-		return result, fmt.Errorf("讀取內容失敗: %w", err)
+		ie := scanError(err, lineNum)
+		result.addError(ie)
+		return result, ie
 	}
 
 	// 加入最後一筆
@@ -431,7 +434,7 @@ func ParseNHIClaimCSV(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 // parseClaimDetailLine 解析費用明細行
 func parseClaimDetailLine(fields []string) (*HISPrescription, error) {
 	if len(fields) < 10 {
-		return nil, fmt.Errorf("欄位不足")
+		return nil, &ImportError{Code: CodeMissingField, Message: fmt.Sprintf("欄位不足，至少需要 10 欄，實際 %d 欄", len(fields))}
 	}
 
 	rx := &HISPrescription{
@@ -446,7 +449,7 @@ func parseClaimDetailLine(fields []string) (*HISPrescription, error) {
 	if dateStr != "" {
 		date, err := parseROCDate(dateStr)
 		if err != nil {
-			return nil, fmt.Errorf("就醫日期無效: %w", err)
+			return nil, withField(err, "就醫日期")
 		}
 		rx.DispenseDate = date
 	}
@@ -469,7 +472,7 @@ func parseClaimDetailLine(fields []string) (*HISPrescription, error) {
 // parseClaimItemLine 解析醫令明細行
 func parseClaimItemLine(fields []string) (*HISPrescriptionItem, error) {
 	if len(fields) < 8 {
-		return nil, fmt.Errorf("欄位不足")
+		return nil, &ImportError{Code: CodeMissingField, Message: fmt.Sprintf("欄位不足，至少需要 8 欄，實際 %d 欄", len(fields))}
 	}
 
 	item := &HISPrescriptionItem{
@@ -498,7 +501,7 @@ func ParseHISFile(r io.Reader, filename string) (*HISImportResult, error) {
 	// 讀取完整內容 (需要多次解析嘗試)
 	content, err := io.ReadAll(r)
 	if err != nil {
-		return nil, fmt.Errorf("讀取檔案失敗: %w", err)
+		return nil, &ImportError{Code: CodeReadError, Message: "讀取檔案失敗: " + err.Error(), cause: err}
 	}
 
 	// 判斷是否為 Big5 編碼
@@ -538,7 +541,7 @@ func ParseHISFile(r io.Reader, filename string) (*HISImportResult, error) {
 		return parseGenericCSV(strings.NewReader(contentStr), false)
 	}
 
-	return nil, fmt.Errorf("無法識別的檔案格式")
+	return nil, &ImportError{Code: CodeUnsupportedFormat, Message: "無法識別的檔案格式"}
 }
 
 // parseGenericCSV 解析通用 CSV 格式 (嘗試智慧欄位對應)
@@ -558,9 +561,9 @@ func parseGenericCSV(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 	// 讀取標題行
 	if !scanner.Scan() {
 		if err := scanner.Err(); err != nil {
-			return result, fmt.Errorf("讀取標題行失敗: %w", err)
+			return result, scanError(err, 0)
 		}
-		return result, fmt.Errorf("檔案為空")
+		return result, &ImportError{Code: CodeEmptyFile, Message: "檔案為空"}
 	}
 	headerLine := scanner.Text()
 	headers := parseCSVLine(headerLine)
@@ -595,7 +598,7 @@ func parseGenericCSV(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 		// 嘗試提取處方箋
 		rx, err := extractPrescriptionFromCSV(fields, colMap)
 		if err != nil {
-			result.Errors = append(result.Errors, fmt.Sprintf("第 %d 行解析失敗: %s", lineNum, err.Error()))
+			result.addError(withLine(err, lineNum))
 			result.Failed++
 			continue
 		}
@@ -614,8 +617,9 @@ func parseGenericCSV(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 	}
 
 	if err := scanner.Err(); err != nil {
-		result.Errors = append(result.Errors, fmt.Sprintf("第 %d 行之後讀取失敗: %s", lineNum, err.Error()))
-		return result, fmt.Errorf("讀取內容失敗: %w", err)
+		ie := scanError(err, lineNum)
+		result.addError(ie)
+		return result, ie
 	}
 
 	// 轉換 map 到 slice
@@ -641,11 +645,11 @@ func parseGenericCSV(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 func parseROCDate(rocDate string) (string, error) {
 	s := strings.TrimSpace(rocDate)
 	if len(s) != 6 && len(s) != 7 {
-		return "", fmt.Errorf("民國日期 %q 長度應為 6 或 7 碼", rocDate)
+		return "", dateError(rocDate, "民國日期長度應為 6 或 7 碼", nil)
 	}
 	for i := 0; i < len(s); i++ {
 		if s[i] < '0' || s[i] > '9' {
-			return "", fmt.Errorf("民國日期 %q 含非數字字元", rocDate)
+			return "", dateError(rocDate, "民國日期含非數字字元", nil)
 		}
 	}
 
@@ -653,18 +657,18 @@ func parseROCDate(rocDate string) (string, error) {
 	// 上面已確認全為數字，Atoi 不會失敗；仍檢查以免日後改動時漏接
 	year, err := strconv.Atoi(s[:yearLen])
 	if err != nil {
-		return "", fmt.Errorf("民國日期 %q 年份無法解析: %w", rocDate, err)
+		return "", dateError(rocDate, "年份無法解析", err)
 	}
 	month, err := strconv.Atoi(s[yearLen : yearLen+2])
 	if err != nil {
-		return "", fmt.Errorf("民國日期 %q 月份無法解析: %w", rocDate, err)
+		return "", dateError(rocDate, "月份無法解析", err)
 	}
 	day, err := strconv.Atoi(s[yearLen+2:])
 	if err != nil {
-		return "", fmt.Errorf("民國日期 %q 日期無法解析: %w", rocDate, err)
+		return "", dateError(rocDate, "日期無法解析", err)
 	}
 	if year < 1 {
-		return "", fmt.Errorf("民國日期 %q 年份必須大於 0", rocDate)
+		return "", dateError(rocDate, "民國年份必須大於 0", nil)
 	}
 
 	// 民國年 + 1911 = 西元年
@@ -673,10 +677,15 @@ func parseROCDate(rocDate string) (string, error) {
 	// time.Date 會把不存在的日期進位（2/30 變 3/1），比對回來即可驗證
 	d := time.Date(adYear, time.Month(month), day, 0, 0, 0, 0, time.UTC)
 	if d.Year() != adYear || int(d.Month()) != month || d.Day() != day {
-		return "", fmt.Errorf("民國日期 %q 不是有效日期", rocDate)
+		return "", dateError(rocDate, "不是有效日期（月份或日期不存在）", nil)
 	}
 
 	return d.Format("2006-01-02"), nil
+}
+
+// dateError 建立 INVALID_DATE 錯誤
+func dateError(value, message string, cause error) error {
+	return &ImportError{Code: CodeInvalidDate, Value: value, Message: message, cause: cause}
 }
 
 // convertROCDate 民國年轉西元年，無法解析時回傳空字串。
@@ -1011,7 +1020,7 @@ func parseCSVLine(line string) []string {
 	return fields
 }
 
-// parseFloatField 解析數值欄位。空白視為 0；無法解析時回傳含欄位名稱的 error。
+// parseFloatField 解析數值欄位。空白視為 0；無法解析時回傳代碼為 INVALID_NUMBER 的 *ImportError。
 func parseFloatField(name, raw string) (float64, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -1019,12 +1028,12 @@ func parseFloatField(name, raw string) (float64, error) {
 	}
 	v, err := strconv.ParseFloat(raw, 64)
 	if err != nil {
-		return 0, fmt.Errorf("%s %q 不是有效數值: %w", name, raw, err)
+		return 0, &ImportError{Code: CodeInvalidNumber, Field: name, Value: raw, Message: "不是有效數值", cause: err}
 	}
 	return v, nil
 }
 
-// parseIntField 解析整數欄位。空白視為 0；無法解析時回傳含欄位名稱的 error。
+// parseIntField 解析整數欄位。空白視為 0；無法解析時回傳代碼為 INVALID_NUMBER 的 *ImportError。
 func parseIntField(name, raw string) (int, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -1032,7 +1041,7 @@ func parseIntField(name, raw string) (int, error) {
 	}
 	v, err := strconv.Atoi(raw)
 	if err != nil {
-		return 0, fmt.Errorf("%s %q 不是有效整數: %w", name, raw, err)
+		return 0, &ImportError{Code: CodeInvalidNumber, Field: name, Value: raw, Message: "不是有效整數", cause: err}
 	}
 	return v, nil
 }
@@ -1054,6 +1063,8 @@ type ImportResult struct {
 	Total   int      `json:"total"`
 	Success int      `json:"success"`
 	Errors  []string `json:"errors"`
+	// ErrorDetails 與 Errors 一一對應，帶錯誤代碼
+	ErrorDetails []ImportError `json:"error_details,omitempty"`
 }
 
 // PatientImport 病患匯入資料
@@ -1093,7 +1104,7 @@ func ParsePatientCSV(r io.Reader) (*ImportResult, []PatientImport) {
 	// 嘗試偵測編碼
 	content, err := io.ReadAll(r)
 	if err != nil {
-		result.Errors = append(result.Errors, "讀取檔案失敗: "+err.Error())
+		result.addError(&ImportError{Code: CodeReadError, Message: "讀取檔案失敗: " + err.Error(), cause: err})
 		return result, patients
 	}
 	var reader io.Reader
@@ -1123,7 +1134,7 @@ func ParsePatientCSV(r io.Reader) (*ImportResult, []PatientImport) {
 
 		fields := parseCSVLine(line)
 		if len(fields) < 2 {
-			result.Errors = append(result.Errors, fmt.Sprintf("第 %d 行格式錯誤", lineNo))
+			result.addError(&ImportError{Code: CodeInvalidFormat, Line: lineNo, Message: "格式錯誤，至少需要 2 欄"})
 			continue
 		}
 
@@ -1137,7 +1148,7 @@ func ParsePatientCSV(r io.Reader) (*ImportResult, []PatientImport) {
 		}
 
 		if patient.NationalID == "" || patient.Name == "" {
-			result.Errors = append(result.Errors, fmt.Sprintf("第 %d 行缺少必要欄位", lineNo))
+			result.addError(&ImportError{Code: CodeMissingField, Line: lineNo, Message: "缺少必要欄位"})
 			continue
 		}
 
@@ -1146,7 +1157,7 @@ func ParsePatientCSV(r io.Reader) (*ImportResult, []PatientImport) {
 	}
 
 	if err := scanner.Err(); err != nil {
-		result.Errors = append(result.Errors, fmt.Sprintf("第 %d 行之後讀取失敗: %s", lineNo, err.Error()))
+		result.addError(scanError(err, lineNo))
 	}
 
 	return result, patients
@@ -1161,7 +1172,7 @@ func ParseInventoryCSV(r io.Reader) (*ImportResult, []InventoryImport) {
 	// 嘗試偵測編碼
 	content, err := io.ReadAll(r)
 	if err != nil {
-		result.Errors = append(result.Errors, "讀取檔案失敗: "+err.Error())
+		result.addError(&ImportError{Code: CodeReadError, Message: "讀取檔案失敗: " + err.Error(), cause: err})
 		return result, items
 	}
 	var reader io.Reader
@@ -1191,7 +1202,7 @@ func ParseInventoryCSV(r io.Reader) (*ImportResult, []InventoryImport) {
 
 		fields := parseCSVLine(line)
 		if len(fields) < 2 {
-			result.Errors = append(result.Errors, fmt.Sprintf("第 %d 行格式錯誤", lineNo))
+			result.addError(&ImportError{Code: CodeInvalidFormat, Line: lineNo, Message: "格式錯誤，至少需要 2 欄"})
 			continue
 		}
 
@@ -1208,14 +1219,14 @@ func ParseInventoryCSV(r io.Reader) (*ImportResult, []InventoryImport) {
 			}
 		}
 		if err != nil {
-			result.Errors = append(result.Errors, fmt.Sprintf("第 %d 行解析失敗: %s", lineNo, err.Error()))
+			result.addError(withLine(err, lineNo))
 			continue
 		}
 		item.Supplier = strings.TrimSpace(getField(fields, 4))
 		item.Notes = strings.TrimSpace(getField(fields, 6))
 
 		if item.DrugCode == "" || item.DrugName == "" {
-			result.Errors = append(result.Errors, fmt.Sprintf("第 %d 行缺少必要欄位", lineNo))
+			result.addError(&ImportError{Code: CodeMissingField, Line: lineNo, Message: "缺少必要欄位"})
 			continue
 		}
 
@@ -1224,7 +1235,7 @@ func ParseInventoryCSV(r io.Reader) (*ImportResult, []InventoryImport) {
 	}
 
 	if err := scanner.Err(); err != nil {
-		result.Errors = append(result.Errors, fmt.Sprintf("第 %d 行之後讀取失敗: %s", lineNo, err.Error()))
+		result.addError(scanError(err, lineNo))
 	}
 
 	return result, items
@@ -1239,7 +1250,7 @@ func ParseNHIDrugFile(r io.Reader) (*ImportResult, []NHIDrugImport) {
 	// 嘗試偵測編碼
 	content, err := io.ReadAll(r)
 	if err != nil {
-		result.Errors = append(result.Errors, "讀取檔案失敗: "+err.Error())
+		result.addError(&ImportError{Code: CodeReadError, Message: "讀取檔案失敗: " + err.Error(), cause: err})
 		return result, items
 	}
 	var reader io.Reader
@@ -1269,7 +1280,7 @@ func ParseNHIDrugFile(r io.Reader) (*ImportResult, []NHIDrugImport) {
 
 		fields := parseCSVLine(line)
 		if len(fields) < 2 {
-			result.Errors = append(result.Errors, fmt.Sprintf("第 %d 行格式錯誤", lineNo))
+			result.addError(&ImportError{Code: CodeInvalidFormat, Line: lineNo, Message: "格式錯誤，至少需要 2 欄"})
 			continue
 		}
 
@@ -1280,7 +1291,7 @@ func ParseNHIDrugFile(r io.Reader) (*ImportResult, []NHIDrugImport) {
 		}
 
 		if item.DrugCode == "" || item.DrugName == "" {
-			result.Errors = append(result.Errors, fmt.Sprintf("第 %d 行缺少必要欄位", lineNo))
+			result.addError(&ImportError{Code: CodeMissingField, Line: lineNo, Message: "缺少必要欄位"})
 			continue
 		}
 
@@ -1289,7 +1300,7 @@ func ParseNHIDrugFile(r io.Reader) (*ImportResult, []NHIDrugImport) {
 	}
 
 	if err := scanner.Err(); err != nil {
-		result.Errors = append(result.Errors, fmt.Sprintf("第 %d 行之後讀取失敗: %s", lineNo, err.Error()))
+		result.addError(scanError(err, lineNo))
 	}
 
 	return result, items
