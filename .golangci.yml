@@ -9,7 +9,15 @@ linters:
     - ineffassign # 指派後從未使用的值
     - bodyclose   # HTTP response body 未關閉
     - unused      # 未使用的函式、變數、型別
+  settings:
+    errcheck:
+      check-blank: true # 連 `v, _ := f()` 這種用 _ 丟掉 error 的寫法也回報
   exclusions:
     paths:
       # 既有問題 33 項，尚未整理；整理完成後移除此排除。
       - cmd/
+    rules:
+      # vendor_*.go 仍有以 _ 丟掉 strconv 錯誤的寫法，待後續 PR 處理後移除此排除。
+      - path: ^vendor_.*\.go$
+        linters: [errcheck]
+        source: "_ :?= strconv\\."
