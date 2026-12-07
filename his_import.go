@@ -122,6 +122,7 @@ type HISImportResult struct {
 	Skipped       int                 `json:"skipped"`
 	Failed        int                 `json:"failed"`
 	Errors        []string            `json:"errors,omitempty"`
+	ErrorDetails  []ImportError       `json:"error_details,omitempty"` // 與 Errors 一一對應，帶錯誤代碼
 	Patients      []HISPatient        `json:"patients,omitempty"`
 	Prescriptions []HISPrescription   `json:"prescriptions,omitempty"`
 	DrugUsages    []HISDrugUsage      `json:"drug_usages,omitempty"`
@@ -1054,6 +1055,8 @@ type ImportResult struct {
 	Total   int      `json:"total"`
 	Success int      `json:"success"`
 	Errors  []string `json:"errors"`
+	// ErrorDetails 與 Errors 一一對應，帶錯誤代碼
+	ErrorDetails []ImportError `json:"error_details,omitempty"`
 }
 
 // PatientImport 病患匯入資料
