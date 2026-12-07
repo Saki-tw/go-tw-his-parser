@@ -1,0 +1,15 @@
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - errcheck    # 沒有檢查的 error 回傳值
+    - govet       # go vet 的可疑寫法檢查
+    - staticcheck # 靜態分析（錯誤用法、可簡化寫法）
+    - ineffassign # 指派後從未使用的值
+    - bodyclose   # HTTP response body 未關閉
+    - unused      # 未使用的函式、變數、型別
+  exclusions:
+    paths:
+      # 既有問題 33 項，尚未整理；整理完成後移除此排除。
+      - cmd/

@@ -180,16 +180,23 @@ package main
 
 import (
     "fmt"
+    "log"
     "os"
 
     parser "github.com/Saki-tw/go-tw-his-parser"
 )
 
 func main() {
-    f, _ := os.Open("病患資料.xml")
+    f, err := os.Open("病患資料.xml")
+    if err != nil {
+        log.Fatalf("開啟檔案失敗: %v", err)
+    }
     defer f.Close()
 
-    result, _ := parser.ParseHISFileByVendor(f, "病患資料.xml", parser.VendorAuto)
+    result, err := parser.ParseHISFileByVendor(f, "病患資料.xml", parser.VendorAuto)
+    if err != nil {
+        log.Fatalf("解析失敗: %v", err)
+    }
 
     fmt.Printf("解析完成：%d 位病患、%d 筆處方\n",
         len(result.Patients),
