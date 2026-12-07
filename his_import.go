@@ -322,14 +322,15 @@ func extractPrescriptionFromRecord(rec *NHIRecord) (*HISPrescription, error) {
 		}
 
 		// 解析數值
-		if mb2.P7 != "" {
-			item.Quantity, _ = strconv.ParseFloat(strings.TrimSpace(mb2.P7), 64)
+		var err error
+		if item.Quantity, err = parseFloatField("總量 (p7)", mb2.P7); err != nil {
+			return nil, err
 		}
-		if mb2.P8 != "" {
-			item.UnitPrice, _ = strconv.ParseFloat(strings.TrimSpace(mb2.P8), 64)
+		if item.UnitPrice, err = parseFloatField("單價 (p8)", mb2.P8); err != nil {
+			return nil, err
 		}
-		if mb2.D27 != "" {
-			item.DaysSupply, _ = strconv.Atoi(strings.TrimSpace(mb2.D27))
+		if item.DaysSupply, err = parseIntField("給藥天數 (d27)", mb2.D27); err != nil {
+			return nil, err
 		}
 
 		rx.Items = append(rx.Items, item)
@@ -412,6 +413,11 @@ func ParseNHIClaimCSV(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 		}
 	}
 
+	if err := scanner.Err(); err != nil {
+		result.Errors = append(result.Errors, fmt.Sprintf("第 %d 行之後讀取失敗: %s", lineNum, err.Error()))
+		return result, fmt.Errorf("讀取內容失敗: %w", err)
+	}
+
 	// 加入最後一筆
 	if currentRx != nil {
 		result.Prescriptions = append(result.Prescriptions, *currentRx)
@@ -449,11 +455,12 @@ func parseClaimDetailLine(fields []string) (*HISPrescription, error) {
 	rx.PrescriptionNo = strings.TrimSpace(getField(fields, 2))
 
 	// 合計點數與部分負擔
-	if len(fields) > 39 {
-		rx.TotalPoints, _ = strconv.ParseFloat(strings.TrimSpace(fields[39]), 64)
+	var err error
+	if rx.TotalPoints, err = parseFloatField("合計點數", getField(fields, 39)); err != nil {
+		return nil, err
 	}
-	if len(fields) > 40 {
-		rx.Copay, _ = strconv.ParseFloat(strings.TrimSpace(fields[40]), 64)
+	if rx.Copay, err = parseFloatField("部分負擔", getField(fields, 40)); err != nil {
+		return nil, err
 	}
 
 	return rx, nil
@@ -471,14 +478,12 @@ func parseClaimItemLine(fields []string) (*HISPrescriptionItem, error) {
 		DrugName:  strings.TrimSpace(getField(fields, 3)),
 	}
 
-	// 總量
-	if qtyStr := getField(fields, 7); qtyStr != "" {
-		item.Quantity, _ = strconv.ParseFloat(strings.TrimSpace(qtyStr), 64)
+	var err error
+	if item.Quantity, err = parseFloatField("總量", getField(fields, 7)); err != nil {
+		return nil, err
 	}
-
-	// 單價
-	if priceStr := getField(fields, 8); priceStr != "" {
-		item.UnitPrice, _ = strconv.ParseFloat(strings.TrimSpace(priceStr), 64)
+	if item.UnitPrice, err = parseFloatField("單價", getField(fields, 8)); err != nil {
+		return nil, err
 	}
 
 	return item, nil
@@ -552,6 +557,9 @@ func parseGenericCSV(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 
 	// 讀取標題行
 	if !scanner.Scan() {
+		if err := scanner.Err(); err != nil {
+			return result, fmt.Errorf("讀取標題行失敗: %w", err)
+		}
 		return result, fmt.Errorf("檔案為空")
 	}
 	headerLine := scanner.Text()
@@ -585,8 +593,13 @@ func parseGenericCSV(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 		}
 
 		// 嘗試提取處方箋
-		rx := extractPrescriptionFromCSV(fields, colMap)
-		if rx != nil && rx.PatientID != "" && rx.PrescriptionNo != "" {
+		rx, err := extractPrescriptionFromCSV(fields, colMap)
+		if err != nil {
+			result.Errors = append(result.Errors, fmt.Sprintf("第 %d 行解析失敗: %s", lineNum, err.Error()))
+			result.Failed++
+			continue
+		}
+		if rx.PatientID != "" && rx.PrescriptionNo != "" {
 			// 用處方序號去重
 			key := rx.PatientID + "-" + rx.PrescriptionNo
 			if _, exists := rxMap[key]; !exists {
@@ -598,6 +611,11 @@ func parseGenericCSV(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 				}
 			}
 		}
+	}
+
+	if err := scanner.Err(); err != nil {
+		result.Errors = append(result.Errors, fmt.Sprintf("第 %d 行之後讀取失敗: %s", lineNum, err.Error()))
+		return result, fmt.Errorf("讀取內容失敗: %w", err)
 	}
 
 	// 轉換 map 到 slice
@@ -801,7 +819,7 @@ func extractPatientFromCSV(fields []string, colMap map[string]int) *HISPatient {
 }
 
 // extractPrescriptionFromCSV 從 CSV 行提取處方箋資料
-func extractPrescriptionFromCSV(fields []string, colMap map[string]int) *HISPrescription {
+func extractPrescriptionFromCSV(fields []string, colMap map[string]int) (*HISPrescription, error) {
 	rx := &HISPrescription{}
 
 	// 病患身分證
@@ -844,10 +862,18 @@ func extractPrescriptionFromCSV(fields []string, colMap map[string]int) *HISPres
 		item.DrugName = strings.TrimSpace(fields[idx])
 	}
 	if idx, ok := colMap["quantity"]; ok && idx < len(fields) {
-		item.Quantity, _ = strconv.ParseFloat(strings.TrimSpace(fields[idx]), 64)
+		qty, err := parseFloatField("數量", fields[idx])
+		if err != nil {
+			return nil, err
+		}
+		item.Quantity = qty
 	}
 	if idx, ok := colMap["days"]; ok && idx < len(fields) {
-		item.DaysSupply, _ = strconv.Atoi(strings.TrimSpace(fields[idx]))
+		days, err := parseIntField("天數", fields[idx])
+		if err != nil {
+			return nil, err
+		}
+		item.DaysSupply = days
 	}
 
 	if item.DrugCode != "" {
@@ -859,7 +885,7 @@ func extractPrescriptionFromCSV(fields []string, colMap map[string]int) *HISPres
 		rx.ChronicRefillNo = 1 // 預設第一次
 	}
 
-	return rx
+	return rx, nil
 }
 
 // parseCSVLine 解析 CSV 行 (處理引號)
@@ -882,6 +908,32 @@ func parseCSVLine(line string) []string {
 	fields = append(fields, field.String())
 
 	return fields
+}
+
+// parseFloatField 解析數值欄位。空白視為 0；無法解析時回傳含欄位名稱的 error。
+func parseFloatField(name, raw string) (float64, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, nil
+	}
+	v, err := strconv.ParseFloat(raw, 64)
+	if err != nil {
+		return 0, fmt.Errorf("%s %q 不是有效數值: %w", name, raw, err)
+	}
+	return v, nil
+}
+
+// parseIntField 解析整數欄位。空白視為 0；無法解析時回傳含欄位名稱的 error。
+func parseIntField(name, raw string) (int, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, nil
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("%s %q 不是有效整數: %w", name, raw, err)
+	}
+	return v, nil
 }
 
 // getField 安全取得欄位值
@@ -938,7 +990,11 @@ func ParsePatientCSV(r io.Reader) (*ImportResult, []PatientImport) {
 	var patients []PatientImport
 
 	// 嘗試偵測編碼
-	content, _ := io.ReadAll(r)
+	content, err := io.ReadAll(r)
+	if err != nil {
+		result.Errors = append(result.Errors, "讀取檔案失敗: "+err.Error())
+		return result, patients
+	}
 	var reader io.Reader
 	if detectBig5(content) {
 		reader = transform.NewReader(strings.NewReader(string(content)), traditionalchinese.Big5.NewDecoder())
@@ -988,6 +1044,10 @@ func ParsePatientCSV(r io.Reader) (*ImportResult, []PatientImport) {
 		result.Success++
 	}
 
+	if err := scanner.Err(); err != nil {
+		result.Errors = append(result.Errors, fmt.Sprintf("第 %d 行之後讀取失敗: %s", lineNo, err.Error()))
+	}
+
 	return result, patients
 }
 
@@ -998,7 +1058,11 @@ func ParseInventoryCSV(r io.Reader) (*ImportResult, []InventoryImport) {
 	var items []InventoryImport
 
 	// 嘗試偵測編碼
-	content, _ := io.ReadAll(r)
+	content, err := io.ReadAll(r)
+	if err != nil {
+		result.Errors = append(result.Errors, "讀取檔案失敗: "+err.Error())
+		return result, items
+	}
 	var reader io.Reader
 	if detectBig5(content) {
 		reader = transform.NewReader(strings.NewReader(string(content)), traditionalchinese.Big5.NewDecoder())
@@ -1036,16 +1100,17 @@ func ParseInventoryCSV(r io.Reader) (*ImportResult, []InventoryImport) {
 		}
 
 		// 解析數值欄位
-		if qty := getField(fields, 2); qty != "" {
-			item.CurrentStock, _ = strconv.ParseFloat(qty, 64)
+		var err error
+		if item.CurrentStock, err = parseFloatField("現有庫存", getField(fields, 2)); err == nil {
+			if item.MinStock, err = parseFloatField("安全庫存", getField(fields, 3)); err == nil {
+				item.UnitPrice, err = parseFloatField("單價", getField(fields, 5))
+			}
 		}
-		if safety := getField(fields, 3); safety != "" {
-			item.MinStock, _ = strconv.ParseFloat(safety, 64)
+		if err != nil {
+			result.Errors = append(result.Errors, fmt.Sprintf("第 %d 行解析失敗: %s", lineNo, err.Error()))
+			continue
 		}
 		item.Supplier = strings.TrimSpace(getField(fields, 4))
-		if price := getField(fields, 5); price != "" {
-			item.UnitPrice, _ = strconv.ParseFloat(price, 64)
-		}
 		item.Notes = strings.TrimSpace(getField(fields, 6))
 
 		if item.DrugCode == "" || item.DrugName == "" {
@@ -1055,6 +1120,10 @@ func ParseInventoryCSV(r io.Reader) (*ImportResult, []InventoryImport) {
 
 		items = append(items, item)
 		result.Success++
+	}
+
+	if err := scanner.Err(); err != nil {
+		result.Errors = append(result.Errors, fmt.Sprintf("第 %d 行之後讀取失敗: %s", lineNo, err.Error()))
 	}
 
 	return result, items
@@ -1067,7 +1136,11 @@ func ParseNHIDrugFile(r io.Reader) (*ImportResult, []NHIDrugImport) {
 	var items []NHIDrugImport
 
 	// 嘗試偵測編碼
-	content, _ := io.ReadAll(r)
+	content, err := io.ReadAll(r)
+	if err != nil {
+		result.Errors = append(result.Errors, "讀取檔案失敗: "+err.Error())
+		return result, items
+	}
 	var reader io.Reader
 	if detectBig5(content) {
 		reader = transform.NewReader(strings.NewReader(string(content)), traditionalchinese.Big5.NewDecoder())
@@ -1112,6 +1185,10 @@ func ParseNHIDrugFile(r io.Reader) (*ImportResult, []NHIDrugImport) {
 
 		items = append(items, item)
 		result.Success++
+	}
+
+	if err := scanner.Err(); err != nil {
+		result.Errors = append(result.Errors, fmt.Sprintf("第 %d 行之後讀取失敗: %s", lineNo, err.Error()))
 	}
 
 	return result, items
