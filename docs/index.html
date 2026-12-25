@@ -313,8 +313,9 @@
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
                 <div>
                     <label style="font-weight: bold; color: var(--purple);">輸入（貼上 HIS 匯出資料）</label>
-                    <textarea id="input-data" placeholder="T,1140101,01,A123456789,王小明,65,M,0,1,1,,1140101,08,1,02,...
-D,1,01,AC12345100,藥品名稱,1.0,28,QD,PC,口服..." style="width: 100%; height: 300px; margin-top: 8px; padding: 12px; border: 2px solid #ddd; border-radius: 8px; font-family: Consolas, Monaco, monospace; font-size: 12px; resize: vertical;"></textarea>
+                    <textarea id="input-data" placeholder="T,30,1234567890,11403,1
+D,08,01,1140315,A123456789,王小明,...
+P,1,AC12345100,藥品名稱,,,,28,1.5" style="width: 100%; height: 300px; margin-top: 8px; padding: 12px; border: 2px solid #ddd; border-radius: 8px; font-family: Consolas, Monaco, monospace; font-size: 12px; resize: vertical;"></textarea>
                     <div style="margin-top: 10px;">
                         <button id="parse-btn" onclick="parseData()" disabled style="padding: 12px 24px; background: var(--purple); color: white; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; opacity: 0.5;">
                             ✨ 解析成 JSON
@@ -389,14 +390,15 @@ D,1,01,AC12345100,藥品名稱,1.0,28,QD,PC,口服..." style="width: 100%; heigh
     <!-- WASM 載入 -->
     <script src="wasm_exec.js"></script>
     <script>
-        // 範例資料
-        const sampleData = `T,1140315,01,A123456789,王小明,65,M,0,1,1,,1140315,08,1,02,
-D,1,01,AC12345100,AMLODIPINE 5MG,1.0,28,QD,PC,口服
-D,1,02,AC23456100,METFORMIN 500MG,2.0,28,BID,PC,口服
-D,1,03,AC34567100,ASPIRIN 100MG,1.0,28,QD,PC,口服
-T,1140315,02,B234567890,李小華,58,F,0,1,1,,1140315,01,1,01,
-D,2,01,AC45678100,LISINOPRIL 10MG,1.0,14,QD,AC,口服
-D,2,02,AC56789100,OMEPRAZOLE 20MG,1.0,14,QD,AC,口服`;
+        // 範例資料（健保費用申報 CSV 格式：T 表頭、D 門診明細、P 醫令明細）
+        const sampleData = `T,30,1234567890,11403,1
+D,08,01,1140315,A123456789,王小明,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,850,0
+P,1,AC12345100,AMLODIPINE 5MG,,,,28,1.5
+P,1,AC23456100,METFORMIN 500MG,,,,56,0.8
+P,1,AC34567100,ASPIRIN 100MG,,,,28,0.5
+D,01,02,1140315,B234567890,李小華,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,320,50
+P,1,AC45678100,LISINOPRIL 10MG,,,,14,2.0
+P,1,AC56789100,OMEPRAZOLE 20MG,,,,14,3.5`;
 
         // 載入範例資料
         function loadSampleData() {
@@ -419,10 +421,16 @@ D,2,02,AC56789100,OMEPRAZOLE 20MG,1.0,14,QD,AC,口服`;
             try {
                 const result = parseHISData(input, 'input.txt');
 
-                if (result.success) {
+                if (result.data) {
                     outputEl.textContent = result.data;
                     summaryEl.style.display = 'block';
-                    summaryText.innerHTML = `✅ 解析成功！找到 <strong>${result.summary.patients}</strong> 位病患、<strong>${result.summary.prescriptions}</strong> 筆處方`;
+                    if (result.success) {
+                        summaryEl.style.background = '#e8f5e9';
+                        summaryText.innerHTML = `✅ 解析成功！找到 <strong>${result.summary.patients}</strong> 位病患、<strong>${result.summary.prescriptions}</strong> 筆處方`;
+                    } else {
+                        summaryEl.style.background = '#fff3cd';
+                        summaryText.innerHTML = `⚠️ 解析完成但有 <strong>${result.summary.failed}</strong> 筆錯誤（<strong>${result.summary.patients}</strong> 位病患、<strong>${result.summary.prescriptions}</strong> 筆處方）`;
+                    }
                 } else {
                     outputEl.textContent = '// 解析失敗: ' + result.error;
                     summaryEl.style.display = 'none';

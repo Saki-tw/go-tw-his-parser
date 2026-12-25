@@ -44,11 +44,12 @@ func parseHISData(this js.Value, args []js.Value) interface{} {
 	}
 
 	return map[string]interface{}{
-		"success": true,
+		"success": result.Success,
 		"data":    string(jsonBytes),
 		"summary": map[string]interface{}{
 			"patients":      len(result.Patients),
 			"prescriptions": len(result.Prescriptions),
+			"failed":        result.Failed,
 			"sourceType":    result.SourceType,
 			"sourceVendor":  result.SourceVendor,
 		},

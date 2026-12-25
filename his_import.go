@@ -361,6 +361,7 @@ func ParseNHIClaimCSV(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 	scanner := bufio.NewScanner(reader)
 	lineNum := 0
 	var currentRx *HISPrescription
+	patientSeen := make(map[string]bool)
 
 	for scanner.Scan() {
 		lineNum++
@@ -388,6 +389,7 @@ func ParseNHIClaimCSV(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 				result.Prescriptions = append(result.Prescriptions, *currentRx)
 			}
 
+			result.Total++
 			rx, err := parseClaimDetailLine(fields)
 			if err != nil {
 				result.addError(withLine(err, lineNum))
@@ -396,8 +398,15 @@ func ParseNHIClaimCSV(r io.Reader, isBig5 bool) (*HISImportResult, error) {
 				continue
 			}
 
+			if rx.PatientID != "" && !patientSeen[rx.PatientID] {
+				patientSeen[rx.PatientID] = true
+				result.Patients = append(result.Patients, HISPatient{
+					NationalID: rx.PatientID,
+					Name:       strings.TrimSpace(getField(fields, 5)),
+				})
+			}
+
 			currentRx = rx
-			result.Total++
 
 		case "p", "P":
 			// 醫令明細
